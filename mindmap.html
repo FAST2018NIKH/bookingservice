@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mind Map</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  background: #0f172a;
+  overflow: hidden;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+}
+
+/* ── Toolbar ── */
+#toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: #1e293b;
+  border-bottom: 1px solid #334155;
+  flex-shrink: 0;
+  z-index: 20;
+}
+
+.app-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: #c084fc;
+  letter-spacing: 0.06em;
+  margin-right: 4px;
+}
+
+.sep { width: 1px; height: 22px; background: #334155; margin: 0 2px; }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  transition: filter .12s;
+  outline: none;
+}
+.btn:hover  { filter: brightness(1.12); }
+.btn:active { filter: brightness(0.88); }
+
+.btn-green { background: #22c55e; color: #052e16; }
+.btn-blue  { background: #3b82f6; color: #eff6ff; }
+.btn-blue.active { background: #f59e0b; color: #1c1917; }
+.btn-red   { background: #ef4444; color: #fff; }
+
+.hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: #475569;
+  white-space: nowrap;
+}
+
+/* ── Canvas area ── */
+#canvas-wrap {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+}
+
+svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ── Node styles (SVG CSS) ── */
+.node-group { cursor: grab; }
+.node-group:active { cursor: grabbing; }
+
+.node-rect {
+  fill: #1e3a5f;
+  stroke: #3b82f6;
+  stroke-width: 2;
+}
+.node-group:hover .node-rect  { stroke: #a78bfa; }
+.node-group.selected .node-rect { stroke: #fbbf24; stroke-width: 2.5; }
+.node-group.conn-src .node-rect  { stroke: #fb923c; stroke-width: 2.5; fill: #291800; }
+
+.node-text {
+  font-size: 13px;
+  font-family: system-ui, sans-serif;
+  fill: #e2e8f0;
+  dominant-baseline: middle;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+/* ── Edge styles ── */
+.edge { stroke: #334155; stroke-width: 2; fill: none; pointer-events: none; }
+
+/* ── Preview line (connect mode) ── */
+#preview-line {
+  stroke: #64748b;
+  stroke-width: 1.5;
+  stroke-dasharray: 7 4;
+  pointer-events: none;
+  display: none;
+}
+
+/* ── Inline text editor ── */
+#node-editor {
+  position: fixed;
+  display: none;
+  padding: 0 10px;
+  border: 2px solid #a78bfa;
+  border-radius: 8px;
+  background: #1e293b;
+  color: #f1f5f9;
+  font-size: 13px;
+  font-family: system-ui, sans-serif;
+  font-weight: 500;
+  text-align: center;
+  outline: none;
+  z-index: 99;
+  box-shadow: 0 8px 24px rgba(0,0,0,.6);
+}
+</style>
+</head>
+<body>
+
+<!-- ── Toolbar ──────────────────────────────────────────────────────────── -->
+<div id="toolbar">
+  <span class="app-name">&#9670; MindMap</span>
+  <div class="sep"></div>
+  <button class="btn btn-green" id="btnNew"    title="Add Node (N)">＋ New Node</button>
+  <button class="btn btn-blue"  id="btnConnect" title="Connect two nodes (C)">&#8646; Connect</button>
+  <button class="btn btn-red"   id="btnDelete"  title="Delete selected node (Del)">&#10006; Delete</button>
+  <div class="sep"></div>
+  <span class="hint">
+    Dbl-click canvas&thinsp;=&thinsp;create &nbsp;|&nbsp;
+    Drag node&thinsp;=&thinsp;move &nbsp;|&nbsp;
+    Dbl-click node&thinsp;=&thinsp;edit &nbsp;|&nbsp;
+    Scroll&thinsp;=&thinsp;zoom &nbsp;|&nbsp;
+    Drag canvas&thinsp;=&thinsp;pan
+  </span>
+</div>
+
+<!-- ── SVG Canvas ───────────────────────────────────────────────────────── -->
+<div id="canvas-wrap">
+  <svg id="svg" xmlns="http://www.w3.org/2000/svg">
+    <!-- dot-grid background -->
+    <defs>
+      <pattern id="dots" width="32" height="32" patternUnits="userSpaceOnUse">
+        <circle cx="1" cy="1" r="1" fill="#1e293b"/>
+      </pattern>
+    </defs>
+    <rect width="100%" height="100%" fill="#0f172a"/>
+    <rect width="100%" height="100%" fill="url(#dots)"/>
+
+    <!-- Viewport group — panned & zoomed -->
+    <g id="viewport">
+      <g id="edge-layer"></g>
+      <g id="node-layer"></g>
+    </g>
+
+    <!-- Preview line lives in SVG canvas coords, outside viewport -->
+    <line id="preview-line" x1="0" y1="0" x2="0" y2="0"/>
+  </svg>
+</div>
+
+<!-- ── Inline editor ─────────────────────────────────────────────────────── -->
+<input id="node-editor" type="text" autocomplete="off" spellcheck="false"/>
+
+<script>
+'use strict';
+
+// ── Constants ─────────────────────────────────────────────────────────────────
+
+const NODE_H   = 42;   // px, world units
+const NODE_PAD = 28;   // horizontal padding inside node
+const FONT_W   = 7.5;  // approx px per char at 13px
+const MIN_W    = 96;
+
+// ── State ─────────────────────────────────────────────────────────────────────
+
+const nodes  = {};   // id → { id, x, y, text, w }
+const edges  = {};   // id → { id, from, to }
+let nodeSeq  = 0;
+let edgeSeq  = 0;
+
+let mode       = 'select';   // 'select' | 'connect'
+let selected   = null;
+let connSrc    = null;
+
+let dragging   = null;       // { id, ox, oy }
+let panning    = false;
+let panAnchor  = { x: 0, y: 0 };
+let pan        = { x: 0, y: 0 };
+let zoom       = 1;
+
+let editingId  = null;
+
+// ── DOM refs ──────────────────────────────────────────────────────────────────
+
+const svg        = document.getElementById('svg');
+const viewport   = document.getElementById('viewport');
+const edgeLayer  = document.getElementById('edge-layer');
+const nodeLayer  = document.getElementById('node-layer');
+const previewLn  = document.getElementById('preview-line');
+const nodeEditor = document.getElementById('node-editor');
+
+// ── Coordinate helpers ────────────────────────────────────────────────────────
+
+function svgBB()  { return svg.getBoundingClientRect(); }
+
+function toWorld(sx, sy) {
+  const b = svgBB();
+  return { x: (sx - b.left - pan.x) / zoom, y: (sy - b.top - pan.y) / zoom };
+}
+
+function toSVG(wx, wy) {
+  // World → SVG canvas coordinates (no bounding-rect offset)
+  return { x: pan.x + wx * zoom, y: pan.y + wy * zoom };
+}
+
+function applyViewport() {
+  viewport.setAttribute('transform', `translate(${pan.x},${pan.y}) scale(${zoom})`);
+}
+
+// ── Node geometry ─────────────────────────────────────────────────────────────
+
+function nodeWidth(text) {
+  return Math.max(MIN_W, text.length * FONT_W + NODE_PAD * 2);
+}
+
+// Point where line from (cx,cy)→(tx,ty) exits rect (cx,cy, w×h)
+function rectExit(cx, cy, w, h, tx, ty) {
+  const dx = tx - cx, dy = ty - cy;
+  if (dx === 0 && dy === 0) return { x: cx, y: cy };
+  const hw = w / 2, hh = h / 2;
+  const tx_ = dx !== 0 ? Math.abs(hw / dx) : Infinity;
+  const ty_ = dy !== 0 ? Math.abs(hh / dy) : Infinity;
+  const t   = Math.min(tx_, ty_);
+  return { x: cx + t * dx, y: cy + t * dy };
+}
+
+// ── Node CRUD ─────────────────────────────────────────────────────────────────
+
+function addNode(x, y, text = 'New Idea') {
+  const id = ++nodeSeq;
+  nodes[id] = { id, x, y, text, w: nodeWidth(text) };
+  renderNode(id);
+  return id;
+}
+
+function removeNode(id) {
+  document.getElementById(`n${id}`)?.remove();
+  delete nodes[id];
+  Object.values(edges).forEach(e => {
+    if (e.from === id || e.to === id) {
+      document.getElementById(`e${e.id}`)?.remove();
+      delete edges[e.id];
+    }
+  });
+  if (selected === id) setSelected(null);
+}
+
+function renderNode(id) {
+  const n = nodes[id];
+  n.w = nodeWidth(n.text);
+
+  let g = document.getElementById(`n${id}`);
+  if (!g) {
+    g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.id = `n${id}`;
+    g.setAttribute('class', 'node-group');
+
+    const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    rect.setAttribute('class', 'node-rect');
+    rect.setAttribute('rx', '10');
+    rect.setAttribute('ry', '10');
+    rect.setAttribute('filter', 'drop-shadow(0 3px 8px rgba(0,0,0,.55))');
+    g.appendChild(rect);
+
+    const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    txt.setAttribute('class', 'node-text');
+    g.appendChild(txt);
+
+    nodeLayer.appendChild(g);
+
+    g.addEventListener('mousedown', e => onNodeDown(e, id));
+    g.addEventListener('click',     e => onNodeClick(e, id));
+    g.addEventListener('dblclick',  e => onNodeDbl(e, id));
+  }
+
+  g.querySelector('rect').setAttribute('x',      n.x - n.w / 2);
+  g.querySelector('rect').setAttribute('y',      n.y - NODE_H / 2);
+  g.querySelector('rect').setAttribute('width',  n.w);
+  g.querySelector('rect').setAttribute('height', NODE_H);
+
+  const txt = g.querySelector('text');
+  txt.setAttribute('x', n.x);
+  txt.setAttribute('y', n.y);
+  txt.textContent = n.text;
+}
+
+// ── Edge CRUD ─────────────────────────────────────────────────────────────────
+
+function edgeExists(a, b) {
+  return Object.values(edges).some(
+    e => (e.from === a && e.to === b) || (e.from === b && e.to === a)
+  );
+}
+
+function addEdge(fromId, toId) {
+  if (fromId === toId || edgeExists(fromId, toId)) return;
+  const id = ++edgeSeq;
+  edges[id] = { id, from: fromId, to: toId };
+  renderEdge(id);
+}
+
+function renderEdge(id) {
+  const e  = edges[id];
+  const a  = nodes[e.from];
+  const b  = nodes[e.to];
+  if (!a || !b) return;
+
+  let el = document.getElementById(`e${id}`);
+  if (!el) {
+    el = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    el.id = `e${id}`;
+    el.setAttribute('class', 'edge');
+    edgeLayer.appendChild(el);
+  }
+
+  const p1 = rectExit(a.x, a.y, a.w, NODE_H, b.x, b.y);
+  const p2 = rectExit(b.x, b.y, b.w, NODE_H, a.x, a.y);
+
+  el.setAttribute('x1', p1.x);
+  el.setAttribute('y1', p1.y);
+  el.setAttribute('x2', p2.x);
+  el.setAttribute('y2', p2.y);
+}
+
+function refreshEdges(nodeId) {
+  Object.values(edges).forEach(e => {
+    if (e.from === nodeId || e.to === nodeId) renderEdge(e.id);
+  });
+}
+
+// ── Selection ─────────────────────────────────────────────────────────────────
+
+function setSelected(id) {
+  if (selected) document.getElementById(`n${selected}`)?.classList.remove('selected');
+  selected = id;
+  if (id) document.getElementById(`n${id}`)?.classList.add('selected');
+}
+
+// ── Mode management ───────────────────────────────────────────────────────────
+
+function setMode(m) {
+  if (connSrc !== null) {
+    document.getElementById(`n${connSrc}`)?.classList.remove('conn-src');
+    connSrc = null;
+  }
+  previewLn.style.display = 'none';
+  mode = m;
+
+  const btn = document.getElementById('btnConnect');
+  if (m === 'connect') {
+    btn.classList.add('active');
+    btn.textContent = '✕ Cancel';
+    svg.style.cursor = 'crosshair';
+  } else {
+    btn.classList.remove('active');
+    btn.textContent = '⇔ Connect';
+    svg.style.cursor = 'default';
+  }
+}
+
+// ── Node event handlers ───────────────────────────────────────────────────────
+
+function onNodeDown(e, id) {
+  if (mode === 'connect') return;
+  e.preventDefault();
+  e.stopPropagation();
+  finishEdit();
+  setSelected(id);
+  const wp = toWorld(e.clientX, e.clientY);
+  dragging = { id, ox: wp.x - nodes[id].x, oy: wp.y - nodes[id].y };
+  svg.style.cursor = 'grabbing';
+}
+
+function onNodeClick(e, id) {
+  e.stopPropagation();
+  if (mode !== 'connect') return;
+
+  if (connSrc === null) {
+    connSrc = id;
+    document.getElementById(`n${id}`).classList.add('conn-src');
+  } else if (connSrc === id) {
+    document.getElementById(`n${id}`).classList.remove('conn-src');
+    connSrc = null;
+    previewLn.style.display = 'none';
+  } else {
+    addEdge(connSrc, id);
+    document.getElementById(`n${connSrc}`)?.classList.remove('conn-src');
+    setMode('select');
+  }
+}
+
+function onNodeDbl(e, id) {
+  e.preventDefault();
+  e.stopPropagation();
+  beginEdit(id);
+}
+
+// ── Canvas (background) events ────────────────────────────────────────────────
+
+svg.addEventListener('mousedown', e => {
+  if (e.target.closest('.node-group')) return;
+  finishEdit();
+  if (mode === 'connect') return;
+  setSelected(null);
+  panning   = true;
+  panAnchor = { x: e.clientX - pan.x, y: e.clientY - pan.y };
+  svg.style.cursor = 'grabbing';
+});
+
+svg.addEventListener('dblclick', e => {
+  if (e.target.closest('.node-group')) return;
+  if (mode !== 'select') return;
+  const wp = toWorld(e.clientX, e.clientY);
+  const id = addNode(wp.x, wp.y);
+  beginEdit(id);
+});
+
+window.addEventListener('mousemove', e => {
+  if (dragging) {
+    const wp  = toWorld(e.clientX, e.clientY);
+    const n   = nodes[dragging.id];
+    n.x = wp.x - dragging.ox;
+    n.y = wp.y - dragging.oy;
+    renderNode(n.id);
+    refreshEdges(n.id);
+  } else if (panning) {
+    pan.x = e.clientX - panAnchor.x;
+    pan.y = e.clientY - panAnchor.y;
+    applyViewport();
+  }
+
+  // Preview line while selecting connect target
+  if (mode === 'connect' && connSrc !== null) {
+    const b  = svgBB();
+    const sp = toSVG(nodes[connSrc].x, nodes[connSrc].y);
+    previewLn.setAttribute('x1', sp.x);
+    previewLn.setAttribute('y1', sp.y);
+    previewLn.setAttribute('x2', e.clientX - b.left);
+    previewLn.setAttribute('y2', e.clientY - b.top);
+    previewLn.style.display = 'block';
+  } else if (mode !== 'connect') {
+    previewLn.style.display = 'none';
+  }
+});
+
+window.addEventListener('mouseup', () => {
+  dragging = null;
+  if (panning) {
+    panning = false;
+    svg.style.cursor = mode === 'connect' ? 'crosshair' : 'default';
+  }
+});
+
+svg.addEventListener('wheel', e => {
+  e.preventDefault();
+  const b      = svgBB();
+  const mx     = e.clientX - b.left;
+  const my     = e.clientY - b.top;
+  const factor = e.deltaY < 0 ? 1.1 : (1 / 1.1);
+  const nz     = Math.min(4, Math.max(0.15, zoom * factor));
+  pan.x = mx - (mx - pan.x) * (nz / zoom);
+  pan.y = my - (my - pan.y) * (nz / zoom);
+  zoom  = nz;
+  applyViewport();
+}, { passive: false });
+
+// ── Text editing ──────────────────────────────────────────────────────────────
+
+function beginEdit(id) {
+  finishEdit();
+  editingId = id;
+  const n  = nodes[id];
+  const b  = svgBB();
+  const sp = toSVG(n.x, n.y);
+
+  const sw = n.w  * zoom;
+  const sh = NODE_H * zoom;
+
+  nodeEditor.style.display  = 'block';
+  nodeEditor.style.left     = (b.left + sp.x - sw / 2) + 'px';
+  nodeEditor.style.top      = (b.top  + sp.y - sh / 2) + 'px';
+  nodeEditor.style.width    = sw + 'px';
+  nodeEditor.style.height   = sh + 'px';
+  nodeEditor.style.fontSize = Math.max(11, 13 * zoom) + 'px';
+  nodeEditor.style.lineHeight = sh + 'px';
+  nodeEditor.value = n.text;
+  nodeEditor.focus();
+  nodeEditor.select();
+}
+
+function finishEdit() {
+  if (editingId === null) return;
+  const id   = editingId;
+  editingId  = null;
+  nodeEditor.style.display = 'none';
+  const text = nodeEditor.value.trim();
+  if (text && nodes[id]) {
+    nodes[id].text = text;
+    renderNode(id);
+    refreshEdges(id);
+  }
+}
+
+nodeEditor.addEventListener('blur',    finishEdit);
+nodeEditor.addEventListener('keydown', e => {
+  if (e.key === 'Enter')  { e.preventDefault(); finishEdit(); }
+  if (e.key === 'Escape') { editingId = null; nodeEditor.style.display = 'none'; }
+});
+
+// ── Toolbar buttons ───────────────────────────────────────────────────────────
+
+document.getElementById('btnNew').addEventListener('click', () => {
+  const b  = svgBB();
+  const wp = toWorld(b.left + b.width / 2, b.top + b.height / 2);
+  const id = addNode(wp.x + (Math.random() - 0.5) * 260, wp.y + (Math.random() - 0.5) * 160);
+  beginEdit(id);
+});
+
+document.getElementById('btnConnect').addEventListener('click', () => {
+  setMode(mode === 'connect' ? 'select' : 'connect');
+});
+
+document.getElementById('btnDelete').addEventListener('click', () => {
+  if (selected) removeNode(selected);
+});
+
+// ── Keyboard shortcuts ────────────────────────────────────────────────────────
+
+document.addEventListener('keydown', e => {
+  if (editingId !== null)                  return;
+  if (document.activeElement === nodeEditor) return;
+
+  if ((e.key === 'Delete' || e.key === 'Backspace') && selected) {
+    e.preventDefault();
+    removeNode(selected);
+  }
+  if (e.key === 'Escape') setMode('select');
+  if ((e.key === 'n' || e.key === 'N') && !e.ctrlKey && !e.metaKey && !e.altKey)
+    document.getElementById('btnNew').click();
+  if ((e.key === 'c' || e.key === 'C') && !e.ctrlKey && !e.metaKey && !e.altKey)
+    document.getElementById('btnConnect').click();
+});
+
+// ── Seed demo content ─────────────────────────────────────────────────────────
+
+(function seed() {
+  const r  = addNode(  0,    0, 'Central Idea');
+  const n1 = addNode(-230, -140, 'Topic One');
+  const n2 = addNode( 230, -140, 'Topic Two');
+  const n3 = addNode(-230,  140, 'Topic Three');
+  const n4 = addNode( 230,  140, 'Topic Four');
+  const s1 = addNode(-410, -230, 'Sub-idea A');
+  const s2 = addNode(-410,  -50, 'Sub-idea B');
+  const s3 = addNode( 410, -230, 'Sub-idea C');
+
+  addEdge(r, n1); addEdge(r, n2); addEdge(r, n3); addEdge(r, n4);
+  addEdge(n1, s1); addEdge(n1, s2); addEdge(n2, s3);
+
+  // Center the view on the graph
+  requestAnimationFrame(() => {
+    const b = svgBB();
+    pan.x = b.width  / 2;
+    pan.y = b.height / 2;
+    applyViewport();
+  });
+})();
+</script>
+</body>
+</html>
